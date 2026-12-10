@@ -43,12 +43,25 @@ class SplitConfig:
 
     - reports (ReportConfig): defines which reports to execute on which datasets or settings. See ReportConfig for more details.
 
-    - manual_config (:py:obj:`~immuneML.hyperparameter_optimization.config.ManualSplitConfig.ManualSplitConfig`): if split strategy is `MANUAL`,
-      here the paths to metadata files should be given (fields `train_metadata_path` and `test_metadata_path`). The matching of examples is done
-      using the "subject_id" field in for repertoire datasets so it has to be present in both the original dataset and the metadata files provided
-      here. For receptor and sequence datasets, "example_id" field needs to be provided in the metadata files and it will be mapped to either
-      'sequence_identifiers' or 'receptor_identifiers' in the original dataset. If split strategy is anything other than `MANUAL`, this field has
-      no effect and can be omitted.
+    - manual_config (:py:obj:`~immuneML.hyperparameter_optimization.config.ManualSplitConfig.ManualSplitConfig`): if split strategy is
+      `MANUAL`, this config defines the splits in one of two ways, and split_count is set from it:
+
+      - `train_metadata_path` and `test_metadata_path`: paths to files listing the train and test examples. Each can be one path
+        (one split) or a list of paths of the same length (one split per entry). Examples are matched on "subject_id" for repertoire
+        datasets, so it has to be present in both the original dataset and the files. For receptor and sequence datasets, the files
+        need an "example_id" column, which is mapped to 'sequence_id' (sequence datasets) or 'cell_id' (receptor datasets); if it is
+        missing, the 'sequence_id' or 'cell_id' column is used directly. The files can be .csv or .tsv, so the train and test subsets
+        that immuneML exports for each split (metadata .csv for repertoires, AIRR .tsv for sequences and receptors) can be used as they
+        are. In the TrainMLModel instruction, a manual `selection` split is applied to the training set of each assessment split: only
+        the listed examples that are also in that training set are used.
+
+      - `previous_result_path` (instead of the two above): the output folder of a previous TrainMLModel instruction on the same dataset
+        (the folder that contains split_1, split_2, ...), to reuse all of its splits, including a different set of selection splits for
+        each assessment split. Set it to the same folder under both `assessment` and `selection`. The splits that apply are found from
+        the examples in the dataset being split: the assessment splits of the previous run for the full dataset, and, for each training
+        set, the selection splits of the assessment split with the same training examples.
+
+      If split strategy is anything other than `MANUAL`, this field has no effect and can be omitted.
 
     - leave_one_out_config (:py:obj:`~immuneML.hyperparameter_optimization.config.LeaveOneOutConfig.LeaveOneOutConfig`): if split strategy is
       `LEAVE_ONE_OUT_STRATIFICATION`, this config describes which parameter to use for stratification thus making a list of train/test dataset
@@ -143,6 +156,16 @@ class SplitConfig:
                 group_label: study_id # metadata field that defines the groups
                 delimiter: ';' # optional; an example can belong to several groups, e.g. study1;study2
                 train_only_groups: [study1] # optional; groups that are never held out
+
+        # as a part of a TrainMLModel instruction, reusing all assessment and selection splits of a previous TrainMLModel run on the same dataset:
+        assessment:
+            split_strategy: manual
+            manual_config:
+                previous_result_path: previous_output/train_ml_instruction # output folder of the previous instruction
+        selection:
+            split_strategy: manual
+            manual_config:
+                previous_result_path: previous_output/train_ml_instruction
 
         # holding out groups of similar sequences, so that no test sequence is within one edit of a training sequence:
         assessment:

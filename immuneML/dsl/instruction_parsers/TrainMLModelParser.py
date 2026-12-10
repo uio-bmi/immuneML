@@ -208,17 +208,11 @@ class TrainMLModelParser:
                                  f"{len(label_config.get_labels_by_name())} labels are specified. It support only one label (and multiple classes).")
 
             if split_strategy == SplitType.MANUAL:
-                ParameterValidator.assert_keys(keys=instruction[split_key]["manual_config"].keys(),
-                                               valid_keys=["train_metadata_path", "test_metadata_path"],
-                                               location=TrainMLModelParser.__name__, parameter_name="manual_config", exclusive=True)
-
-                ParameterValidator.assert_valid_tabular_file(instruction[split_key]["manual_config"]["train_metadata_path"],
-                                                             location=TrainMLModelParser.__name__,
-                                                             parameter_name="train_metadata_path")
-
-                ParameterValidator.assert_valid_tabular_file(instruction[split_key]["manual_config"]["test_metadata_path"],
-                                                             location=TrainMLModelParser.__name__,
-                                                             parameter_name="test_metadata_path")
+                manual_config = ManualSplitConfig.parse(instruction[split_key].get("manual_config"),
+                                                        f"{TrainMLModelParser.__name__}/{instruction_key}/{split_key}")
+                instruction[split_key]["split_count"] = manual_config.get_split_count()
+            else:
+                manual_config = None
 
             if split_strategy == SplitType.STRATIFIED_K_FOLD and "stratified_k_fold_config" in instruction[split_key] \
                     and instruction[split_key]["stratified_k_fold_config"] is not None:
@@ -234,7 +228,7 @@ class TrainMLModelParser:
                                split_count=int(instruction[split_key]["split_count"]),
                                training_percentage=training_percentage,
                                reports=ReportConfig(**report_config_input),
-                               manual_config=ManualSplitConfig(**instruction[split_key]["manual_config"]) if "manual_config" in instruction[split_key] else None,
+                               manual_config=manual_config,
                                leave_one_out_config=LeaveOneOutConfig(**instruction[split_key]["leave_one_out_config"])
                                if "leave_one_out_config" in instruction[split_key] else None,
                                stratified_k_fold_config=StratifiedKFoldConfig(**instruction[split_key]["stratified_k_fold_config"])
