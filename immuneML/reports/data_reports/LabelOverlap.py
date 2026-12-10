@@ -125,6 +125,10 @@ class LabelOverlap(DataReport):
         row_totals = metadata.drop_duplicates(subset=["example_index", self.row_label])[self.row_label] \
             .value_counts().reindex(overlap_matrix.index)
 
+        # label values as strings: with boolean values (e.g., True/False), pandas would read the index as a mask
+        overlap_matrix.index = row_totals.index = overlap_matrix.index.astype(str)
+        overlap_matrix.columns = overlap_matrix.columns.astype(str)
+
         # Save the full table as CSV
         PathBuilder.build(self.result_path)
         csv_path = self.result_path / 'label_overlap.csv'

@@ -89,3 +89,22 @@ class TestManualSplitter(TestCase):
             self.assertEqual(sorted(example_ids[6:]), sorted(test_datasets[0].get_example_ids()))
 
         shutil.rmtree(path)
+
+    def test__split_repertoire_dataset_on_identifier(self):
+        path = PathBuilder.remove_old_and_build(EnvironmentSettings.tmp_test_path / "manual_splitter_identifier/")
+        dataset = RandomDatasetGenerator.generate_repertoire_dataset(10, {4: 1}, {3: 1}, {}, path)
+
+        # files without subject_id: examples are matched on the repertoire identifier
+        identifiers = dataset.get_example_ids()
+        pd.DataFrame({"identifier": identifiers[:6]}).to_csv(path / "train.csv", index=False)
+        pd.DataFrame({"identifier": identifiers[6:]}).to_csv(path / "test.csv", index=False)
+
+        train_datasets, test_datasets = ManualSplitter.split_dataset(
+            DataSplitterParams(dataset, SplitType.MANUAL, split_count=1, paths=[path / 'result/split_1'],
+                               split_config=SplitConfig(manual_config=ManualSplitConfig(path / "train.csv", path / "test.csv"),
+                                                        split_count=1, split_strategy=SplitType.MANUAL)))
+
+        self.assertEqual(sorted(identifiers[:6]), sorted(train_datasets[0].get_example_ids()))
+        self.assertEqual(sorted(identifiers[6:]), sorted(test_datasets[0].get_example_ids()))
+
+        shutil.rmtree(path)

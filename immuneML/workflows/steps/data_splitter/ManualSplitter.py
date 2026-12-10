@@ -27,12 +27,11 @@ class ManualSplitter:
 
     @staticmethod
     def _split_dataset(input_params):
-        example_ids, col_names = ManualSplitter._get_example_ids(input_params.dataset)
-        ManualSplitter._check_unique_count(example_ids, input_params.dataset)
+        id_columns = ManualSplitter._get_id_columns(input_params.dataset)
 
         manual_config = input_params.split_config.manual_config
         if manual_config.previous_result_path is not None:
-            metadata_paths = ManualSplitter._find_previous_splits(Path(manual_config.previous_result_path), example_ids, col_names)
+            metadata_paths = ManualSplitter._find_previous_splits(Path(manual_config.previous_result_path), id_columns)
         else:
             metadata_paths = manual_config.get_metadata_paths()
 
@@ -40,30 +39,32 @@ class ManualSplitter:
         train_datasets, test_datasets = [], []
 
         for split_index, (train_metadata_path, test_metadata_path) in enumerate(metadata_paths):
-            train_datasets.append(ManualSplitter._make_subset(input_params, train_metadata_path, Dataset.TRAIN, example_ids,
-                                                              col_names, split_index))
-            test_datasets.append(ManualSplitter._make_subset(input_params, test_metadata_path, Dataset.TEST, example_ids,
-                                                             col_names, split_index))
+            train_datasets.append(ManualSplitter._make_subset(input_params, train_metadata_path, Dataset.TRAIN, id_columns,
+                                                              split_index))
+            test_datasets.append(ManualSplitter._make_subset(input_params, test_metadata_path, Dataset.TEST, id_columns,
+                                                             split_index))
 
         return train_datasets, test_datasets
 
     @staticmethod
-    def _find_previous_splits(result_path: Path, example_ids: list, col_names: list) -> list:
+    def _find_previous_splits(result_path: Path, id_columns: dict) -> list:
         """
         Finds the splits of a previous TrainMLModel run that apply to the dataset being split: the assessment splits if
         the dataset is the full dataset of that run, or the selection splits of the assessment split whose training set
         consists of exactly the examples in the dataset.
         """
-        dataset_ids = set(str(example_id) for example_id in example_ids)
         assessment_paths = ManualSplitConfig.find_split_paths(result_path)
         assert len(assessment_paths) > 0, f"{ManualSplitter.__name__}: no split_<i> folders found in {result_path}."
 
         first_train, first_test = assessment_paths[0]
-        if ManualSplitter._read_ids(first_train, col_names) | ManualSplitter._read_ids(first_test, col_names) == dataset_ids:
+        col_name, train_ids = ManualSplitter._read_ids(first_train, id_columns)
+        _, test_ids = ManualSplitter._read_ids(first_test, id_columns)
+        if train_ids | test_ids == set(id_columns[col_name]()):
             return assessment_paths
 
         for index, (train_path, _) in enumerate(assessment_paths):
-            if ManualSplitter._read_ids(train_path, col_names) == dataset_ids:
+            col_name, train_ids = ManualSplitter._read_ids(train_path, id_columns)
+            if train_ids == set(id_columns[col_name]()):
                 selection_folders = [folder for folder in (result_path / f"split_{index + 1}").glob("selection_*")
                                      if folder.is_dir()]
                 assert len(selection_folders) == 1, \
@@ -86,37 +87,49 @@ class ManualSplitter:
         return input_params
 
     @staticmethod
-    def _get_example_ids(dataset: Dataset):
+    def _get_id_columns(dataset: Dataset) -> dict:
+        """
+        Returns the columns that can be used to match examples, in order of preference, each mapped to a function
+        returning the corresponding identifiers of the examples in the dataset (as strings, in dataset order).
+        """
+        example_ids = lambda: [str(example_id) for example_id in dataset.get_example_ids()]
         if isinstance(dataset, RepertoireDataset):
-            return dataset.get_metadata(["subject_id"])["subject_id"], ['subject_id']
+            id_columns = {}
+            if 'subject_id' in dataset.get_metadata_fields():
+                id_columns['subject_id'] = lambda: [str(subject_id) for subject_id in dataset.get_metadata(["subject_id"])["subject_id"]]
+            id_columns['identifier'] = example_ids
+            return id_columns
         else:
             id_column = 'cell_id' if isinstance(dataset, ReceptorDataset) else 'sequence_id'
-            return dataset.get_example_ids(), ['example_id', id_column]
+            return {'example_id': example_ids, id_column: example_ids}
 
     @staticmethod
-    def _make_subset(input_params, metadata_path, dataset_type, example_ids, col_names: list, split_index: int = 0):
-        indices_of_interest = ManualSplitter._read_ids(metadata_path, col_names, dataset_type)
-        indices = [i for i in range(len(example_ids)) if str(example_ids[i]) in indices_of_interest]
+    def _make_subset(input_params, metadata_path, dataset_type, id_columns: dict, split_index: int = 0):
+        col_name, ids_of_interest = ManualSplitter._read_ids(metadata_path, id_columns, dataset_type)
+        example_ids = id_columns[col_name]()
+        ManualSplitter._check_unique_count(example_ids, input_params.dataset, col_name)
+
+        indices = [i for i in range(len(example_ids)) if example_ids[i] in ids_of_interest]
         random.shuffle(indices)
 
         logging.info(f"{ManualSplitter.__name__}: Making {dataset_type} dataset subset with {len(indices)} elements.")
 
         assert len(indices) > 0, f"{ManualSplitter.__name__}: none of the examples listed in {metadata_path} were found " \
-                                 f"in dataset {input_params.dataset.name}."
+                                 f"in dataset {input_params.dataset.name} (matched on '{col_name}')."
 
         return Util.make_dataset(input_params.dataset, indices, input_params, split_index, dataset_type)
 
     @staticmethod
-    def _check_unique_count(example_ids: list, dataset):
+    def _check_unique_count(example_ids: list, dataset, col_name: str):
         unique_example_count = np.unique(example_ids).shape[0]
         assert len(example_ids) == unique_example_count, f"DataSplitter: there are {len(example_ids)} elements, but {unique_example_count} " \
-                                                         f"unique identifiers. Check the metadata for the original dataset {dataset.name}."
+                                                         f"unique values of '{col_name}'. Check the metadata for the original dataset {dataset.name}."
 
     @staticmethod
-    def _read_ids(metadata_path, col_names: list, dataset_type: str = "") -> set:
+    def _read_ids(metadata_path, id_columns: dict, dataset_type: str = "") -> tuple:
         sep = "\t" if str(metadata_path).endswith(".tsv") else ","
         metadata_df = pd.read_csv(metadata_path, sep=sep)
-        col_name = next((col for col in col_names if col in metadata_df), None)
+        col_name = next((col for col in id_columns if col in metadata_df), None)
         assert col_name is not None, f"DataSplitter: {dataset_type} metadata {os.path.basename(metadata_path)} is missing a column " \
-                                     f"for matching examples when splitting to train and test data; expected one of {col_names}."
-        return set(metadata_df[col_name].astype(str).values.tolist())
+                                     f"for matching examples when splitting to train and test data; expected one of {list(id_columns)}."
+        return col_name, set(metadata_df[col_name].astype(str).values.tolist())

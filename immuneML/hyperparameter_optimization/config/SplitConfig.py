@@ -47,8 +47,9 @@ class SplitConfig:
       `MANUAL`, this config defines the splits in one of two ways, and split_count is set from it:
 
       - `train_metadata_path` and `test_metadata_path`: paths to files listing the train and test examples. Each can be one path
-        (one split) or a list of paths of the same length (one split per entry). Examples are matched on "subject_id" for repertoire
-        datasets, so it has to be present in both the original dataset and the files. For receptor and sequence datasets, the files
+        (one split) or a list of paths of the same length (one split per entry). For repertoire datasets, examples are matched on
+        "subject_id" if it is present in both the original dataset metadata and the files, and otherwise on "identifier" (the
+        repertoire identifier, which is included in the metadata files that immuneML exports). For receptor and sequence datasets, the files
         need an "example_id" column, which is mapped to 'sequence_id' (sequence datasets) or 'cell_id' (receptor datasets); if it is
         missing, the 'sequence_id' or 'cell_id' column is used directly. The files can be .csv or .tsv, so the train and test subsets
         that immuneML exports for each split (metadata .csv for repertoires, AIRR .tsv for sequences and receptors) can be used as they

@@ -138,6 +138,23 @@ class TestLabelOverlap(TestCase):
         self.assertEqual(fractions.loc["e1", "ref_2"], 1.)
         self.assertEqual(fractions.loc["e1", "ref_1"], 0.5)
 
+    def test_boolean_label(self):
+        # boolean label values must not be read by pandas as a mask when selecting columns
+        labels = {"gbm": [True, True, False, False, False],
+                  "age_group": ["young", "old", "old", "young", "middle"]}
+        metadata_filepath = self.path / "metadata_with_boolean.csv"
+        pd.DataFrame(labels).to_csv(metadata_filepath, index=False)
+        dataset = RepertoireDataset(labels=labels, metadata_file=metadata_filepath)
+
+        report = LabelOverlap(dataset=dataset, result_path=self.path / "boolean_results/", name="label_overlap_report",
+                              column_label="gbm", row_label="age_group", normalize="row")
+        report._generate()
+
+        df = pd.read_csv(self.path / "boolean_results/label_overlap.csv", index_col=0)
+        self.assertEqual(df.loc["old", "True"], 1)
+        self.assertEqual(df.loc["old", "False"], 1)
+        self.assertEqual(df.loc["middle", "False"], 1)
+
     def test_invalid_labels(self):
         # Test with invalid label names
         report = LabelOverlap(dataset=self.dataset,
