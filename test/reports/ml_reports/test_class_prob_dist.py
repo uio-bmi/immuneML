@@ -95,6 +95,35 @@ def test_positive_class_is_not_swapped():
     shutil.rmtree(path)
 
 
+def test_category_orders_with_stratify_by():
+    """Facets (stratify_by values) should be sorted, while true classes keep the order from label.values
+    (positive class last)."""
+    path = PathBuilder.remove_old_and_build(EnvironmentSettings.tmp_test_path / "class_prob_dist_category_orders/")
+
+    # positive class is alphabetically first, so label.values order (positive last) differs from sorted order
+    label = Label("label1", ["A", "B"], positive_class="A")
+    report = ClassProbabilityDistribution.build_object(
+        name="prob_report", train_dataset=SequenceDataset(), test_dataset=SequenceDataset(),
+        result_path=path, label=label, stratify_by="batch")
+
+    # stratify values and true classes deliberately appear unsorted in the data
+    df = pd.DataFrame({
+        "true_class": ["A", "B", "A", "B", "A", "B"],
+        "probability": [0.9, 0.1, 0.8, 0.2, 0.7, 0.3],
+        "batch": ["c", "c", "a", "a", "b", "b"],
+    })
+
+    fig = report._make_figure(df, "test")
+
+    facet_titles = [annotation.text for annotation in fig.layout.annotations]
+    assert facet_titles == ["batch=a", "batch=b", "batch=c"]
+
+    trace_names = list(dict.fromkeys(trace.name for trace in fig.data))
+    assert trace_names == ["B", "A"]
+
+    shutil.rmtree(path)
+
+
 def test_check_prerequisites_fails_without_predictions():
     path = PathBuilder.remove_old_and_build(EnvironmentSettings.tmp_test_path / "class_prob_dist_no_predictions/")
 

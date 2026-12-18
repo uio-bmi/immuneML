@@ -193,7 +193,8 @@ class ClassProbabilityDistribution(MLReport):
             facet_col=self.stratify_by,
             facet_col_wrap=4,
             points="all",
-            category_orders=category_orders,
+            category_orders={**category_orders, self.stratify_by: sorted(df[self.stratify_by].dropna().unique())}
+            if self.stratify_by is not None else category_orders,
             labels=labels,
             title=f"Class probability distribution — {split} set ({self.label.name})",
             template="plotly_white",

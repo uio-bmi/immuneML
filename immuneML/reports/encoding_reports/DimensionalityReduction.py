@@ -312,7 +312,12 @@ class DimensionalityReduction(EncodingReport):
             if self._labels:
                 for label in self._labels:
                     df_copy = self._parse_labels_with_lists(df, label, dim_names)
-                    unique_values = df_copy[label].unique()
+                    if df_copy[label].dropna().map(type).nunique() == 1:
+                        logging.warning(f"{label} is a mixed type. Converting all to string.")
+                        df_copy[label] = df_copy[label].astype(str)
+                        unique_values = df_copy[label].unique()
+                    else:
+                        unique_values = df_copy[label].unique()
 
                     hover_data = list(dim_names) + list(self._labels)
                     if 'subject_id' in df_copy.columns:
